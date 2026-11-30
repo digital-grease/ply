@@ -8,23 +8,76 @@ import '../models/knit_calculators.dart';
 import '../models/material_record.dart';
 import '../state/material_providers.dart';
 import '../state/theme_providers.dart';
+import '../widgets/planning_sheet.dart' show PlanningSheet;
 import '../widgets/record_report_panel.dart' show EstimateTrace;
 import '../widgets/swatch_choice.dart';
 
-/// The Calculators tab: standalone knitting maths usable WITHOUT an open pattern. A shared gauge feeds
-/// the cast-on, yardage, and resize calculators; everything computes live. The maths live in
+/// The Calculators tab: each craft's calculator, usable WITHOUT an open pattern, under a sub-tab of
+/// its own, in the home screen's tab order. Weaving is the editor's planning calculator with no draft
+/// ([PlanningSheet.forOpenDraft] false); knitting is [KnitCalculatorsView]. Nalbinding and tablet
+/// weaving have no calculator yet.
+///
+/// The sub-tabs change on a tap and do not swipe: a swipe here still moves between the home tabs, as
+/// it does on every other tab. Both calculators stay built while the tab is shown, so switching
+/// between them keeps what was typed.
+class CalculatorsScreen extends StatefulWidget {
+  const CalculatorsScreen({super.key});
+
+  @override
+  State<CalculatorsScreen> createState() => _CalculatorsScreenState();
+}
+
+class _CalculatorsScreenState extends State<CalculatorsScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this)..addListener(_onTab);
+
+  void _onTab() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tabs
+      ..removeListener(_onTab)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Column(
+          children: [
+            TabBar.secondary(
+              controller: _tabs,
+              tabs: const [Tab(text: 'Weaving'), Tab(text: 'Knitting')],
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: _tabs.index,
+                children: const [
+                  PlanningSheet(forOpenDraft: false),
+                  KnitCalculatorsView(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+/// The knitting calculators: standalone knitting maths usable WITHOUT an open pattern. A shared gauge
+/// feeds the cast-on, yardage, and resize calculators; everything computes live. The maths live in
 /// `knit_calculators.dart` (pure, host-tested). References: worldknits.com + knitterskitchen.com.
 ///
 /// Units follow the GLOBAL Imperial/Metric preference (Settings), shared with the weaving calculator;
 /// the in/cm toggle here just sets that same preference.
-class CalculatorsScreen extends ConsumerStatefulWidget {
-  const CalculatorsScreen({super.key});
+class KnitCalculatorsView extends ConsumerStatefulWidget {
+  const KnitCalculatorsView({super.key});
 
   @override
-  ConsumerState<CalculatorsScreen> createState() => _CalculatorsScreenState();
+  ConsumerState<KnitCalculatorsView> createState() => _KnitCalculatorsViewState();
 }
 
-class _CalculatorsScreenState extends ConsumerState<CalculatorsScreen> {
+class _KnitCalculatorsViewState extends ConsumerState<KnitCalculatorsView> {
   final _gaugeSts = TextEditingController(text: '20');
   // Wraps-per-inch -> a yarn-weight guess that can seed the stitch gauge above.
   final _wpi = TextEditingController();

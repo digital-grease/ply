@@ -78,7 +78,7 @@ void main() {
       final repo = FakeMaterialsRepository(swatches: [knitSwatch])
         ..castOn = castOn(111)
         ..yardage = yarn();
-      final c = await pumpWith(t, const Scaffold(body: CalculatorsScreen()), repo);
+      final c = await pumpWith(t, const Scaffold(body: KnitCalculatorsView()), repo);
       await chooseSwatch(t, 'Grey wool stockinette (2026-11-10)');
       expect(fieldText(t, 'Stitches per 4 in'), '20.32');
       // Edited elsewhere (the tab stays mounted under the Materials screen): 25 sts per 10 cm.
@@ -110,7 +110,7 @@ void main() {
       final repo = FakeMaterialsRepository(swatches: [knitSwatch])
         ..castOn = castOn(111)
         ..yardage = yarn();
-      await pumpWith(t, const Scaffold(body: CalculatorsScreen()), repo);
+      await pumpWith(t, const Scaffold(body: KnitCalculatorsView()), repo);
       await chooseSwatch(t, 'Grey wool stockinette (2026-11-10)');
       expect(repo.asked.last['gauge'], InputOrigin.swatch);
       repo.castOn = castOn(99);
@@ -127,7 +127,7 @@ void main() {
       final repo = FakeMaterialsRepository(swatches: [knitSwatch])
         ..castOnError = 'The finished width must be more than 0.'
         ..yardage = yarn();
-      await pumpWith(t, const Scaffold(body: CalculatorsScreen()), repo);
+      await pumpWith(t, const Scaffold(body: KnitCalculatorsView()), repo);
       await chooseSwatch(t, 'Grey wool stockinette (2026-11-10)');
       expect(find.byKey(const ValueKey('cast-on-error')), findsOneWidget);
       expect(find.text('The finished width must be more than 0.'), findsOneWidget);

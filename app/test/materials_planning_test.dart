@@ -149,7 +149,7 @@ void main() {
             tracedInput('method', 'Method', 'stockinette rule of thumb', ValueSource.plyDefault,
                 "Ply's default"),
           ]);
-    await pumpWith(t, const Scaffold(body: CalculatorsScreen()), repo);
+    await pumpWith(t, const Scaffold(body: KnitCalculatorsView()), repo);
     await t.tap(find.byKey(const ValueKey('use-swatch')));
     await t.pumpAndSettle();
     await t.tap(find.text('Grey wool stockinette (2026-11-10)').last);

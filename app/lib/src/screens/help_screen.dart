@@ -122,7 +122,7 @@ const List<FaqSection> kFaq = [
     ),
     FaqEntry(
       "Can Ply help me figure out my sett and how much yarn to buy?",
-      "Yes, the planning calculator has three independent tools: suggest a sett from your wraps-per-inch and structure (plain, twill, or satin), estimate warp yarn from finished length, ends, loom waste and take-up, and estimate weft yarn from picks, woven width and length. These are pure planning aids that read your draft but never change it.",
+      "Yes, the planning calculator has three independent tools: suggest a sett from your wraps-per-inch and structure (plain, twill, or satin), estimate warp yarn from finished length, ends, loom waste and take-up, and estimate weft yarn from picks, woven width and length. In a draft, tap Calculator below it: the calculator reads the draft (its ends, and the strands in each pick) but never changes it. To plan before there is a draft, open the Calculators tab on the home screen and choose Weaving.",
     ),
     FaqEntry(
       "Can the app generate a weave structure for me?",

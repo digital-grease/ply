@@ -1,9 +1,10 @@
 // The planning calculator: a modal bottom sheet with two independent, button-computed sections —
 // a SETT suggestion (WPI + structure -> ends/in) and a WARP-yarn estimate (a 5-field plan -> length
-// + total). Pure planning aid: it reads the open draft (to seed the warp's "ends" and to label
-// lengths in the draft's unit) but NEVER mutates it (no reducer, no undo entry). The FFI lives in the
+// + total). Pure planning aid: it reads the open draft (to seed the warp's "ends" and to count the
+// strands in each pick) but NEVER mutates it (no reducer, no undo entry). The FFI lives in the
 // repository; the sett section works on a blank draft (a weaver sizes the sett before threading),
-// only the warp section needs ends.
+// only the warp section needs ends. The home screen's Calculators tab shows the same calculator with
+// no draft at all ([PlanningSheet.forOpenDraft] false).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
@@ -59,7 +60,12 @@ Future<void> showPlanningSheet(BuildContext context) {
 }
 
 class PlanningSheet extends ConsumerStatefulWidget {
-  const PlanningSheet({super.key});
+  const PlanningSheet({this.forOpenDraft = true, super.key});
+
+  /// Whether this is the editor's calculator for the open draft: it then seeds the warp ends from the
+  /// draft and counts the draft's strands per pick in the weft. False on the Calculators tab, where
+  /// no draft is open and nothing is read from the editor.
+  final bool forOpenDraft;
 
   @override
   ConsumerState<PlanningSheet> createState() => _PlanningSheetState();
@@ -115,7 +121,7 @@ class _PlanningSheetState extends ConsumerState<PlanningSheet> {
   void initState() {
     super.initState();
     // Seed the warp "ends" from the open draft (overridable).
-    final ends = ref.read(draftEditorProvider).draft.ends;
+    final ends = _draft?.ends ?? 0;
     if (ends > 0) _ends.text = '$ends';
     if (ends > 0) _draftEnds = '$ends';
     // Recompute the sett -> ends helper as either input changes.
@@ -126,6 +132,9 @@ class _PlanningSheetState extends ConsumerState<PlanningSheet> {
   void _onSettInputs() {
     if (mounted) setState(() {});
   }
+
+  /// The open draft, or null on the Calculators tab (no draft is open there).
+  DraftDoc? get _draft => widget.forOpenDraft ? ref.read(draftEditorProvider).draft : null;
 
   @override
   void dispose() {
@@ -319,7 +328,7 @@ class _PlanningSheetState extends ConsumerState<PlanningSheet> {
               wovenLength: Length(double.parse(_wovenLength.text.trim()), _longLengthUnit),
               items: int.parse(_weftItems.text.trim()),
               takeup: _percentInput(_weftTakeup, null, 'starting value for take-up and selvedges'),
-              draft: ref.read(draftEditorProvider).draft,
+              draft: _draft,
             );
         if (mounted) {
           setState(() {
@@ -343,7 +352,7 @@ class _PlanningSheetState extends ConsumerState<PlanningSheet> {
           items: int.parse(_weftItems.text.trim()),
           takeupPercent: double.parse(_weftTakeup.text.trim()),
           // The draft's strands per pick (two yarns in one pass use twice the weft) are counted.
-          draft: ref.read(draftEditorProvider).draft,
+          draft: _draft,
         );
     if (mounted) setState(() => _weft = weft);
   }
@@ -353,17 +362,23 @@ class _PlanningSheetState extends ConsumerState<PlanningSheet> {
     final text = Theme.of(context).textTheme;
     // The chosen swatch may change or go while the sheet is open: follow the library.
     ref.listen(materialLibraryProvider, (_, next) => _onLibrary(next.valueOrNull));
+    final draft = _draft;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        // Lift the content above the on-screen keyboard so the numeric fields stay reachable.
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.viewInsetsOf(context).bottom),
+        // Lift the content above the on-screen keyboard so the numeric fields stay reachable. (On the
+        // Calculators tab the home Scaffold has already taken the keyboard off, so this adds nothing.)
+        padding: EdgeInsets.fromLTRB(
+            16, widget.forOpenDraft ? 0 : 12, 16, 24 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Planning calculator', style: text.titleMedium),
-            const SizedBox(height: 16),
+            // The Calculators tab names the craft in its sub-tab, so only the sheet has a title.
+            if (widget.forOpenDraft) ...[
+              Text('Planning calculator', style: text.titleMedium),
+              const SizedBox(height: 16),
+            ],
             // A recorded weaving swatch (only when there is one) fills the sett, the take-up and the
             // picks from what it measured.
             if (swatchesForCraft(ref, SwatchCraft.weaving).isNotEmpty) ...[
@@ -570,10 +585,10 @@ class _PlanningSheetState extends ConsumerState<PlanningSheet> {
                       Text('Total picks: ${_weft!.$1}', style: text.bodyLarge),
                       Text('Total weft yarn: ${_fmt(_toLong(_weft!.$2))} $_longUnit',
                           style: text.bodyLarge),
-                      if (ref.read(draftEditorProvider).draft.pickStrands.isNotEmpty)
+                      if (draft != null && draft.pickStrands.isNotEmpty)
                         Text(
                             'Counts the strands carried in each pick of this draft: '
-                            '${_fmt(meanStrands(ref.read(draftEditorProvider).draft))} per pick on '
+                            '${_fmt(meanStrands(draft))} per pick on '
                             'average, repeated over the woven length.',
                             key: const ValueKey('weft-strands-note'),
                             style: text.bodySmall),
