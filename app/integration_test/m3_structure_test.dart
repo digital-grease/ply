@@ -142,6 +142,52 @@ void main() {
         repo.generateShadowWeaveDoc(DraftDoc.blank(), params.copyWith(shafts: 6)), throwsA(anything));
   });
 
+  // Overshot, shadow weave and double weave are built whole by the engine, in two colors of its own;
+  // the draft keeps its palette and the generated cloth takes the draft's warp and weft colors, as
+  // plain, twill and satin do. The result validates clean (no color outside the palette).
+  testWidgets('whole-draft structures keep the draft\'s palette and use its colors', (tester) async {
+    final repo = DraftRepository();
+    const green = DraftColor(r: 0, g: 255, b: 0);
+    const navy = DraftColor(r: 20, g: 30, b: 90);
+    const palette = [DraftColor(r: 255, g: 255, b: 255), navy, green];
+    // A draft woven green on a navy weft, white unused.
+    final base = DraftDoc.blank().copyWith(
+      palette: palette,
+      threading: const [[1], [2], [3], [4]],
+      drive: DraftTreadled(tieup: List.generate(6, (_) => const <int>[]), treadling: const [[1], [2]]),
+      warpColors: const [2, 2, 2, 2],
+      weftColors: const [1, 1],
+    );
+    final generated = {
+      'overshot': await repo.generateStructureDoc(base,
+          family: StructureFamily.overshot,
+          threading: ThreadingKind.straight,
+          shafts: 4,
+          over: 2,
+          under: 2,
+          counter: 2,
+          ends: 16,
+          picks: 16),
+      'double weave': await repo.generateStructureDoc(base,
+          family: StructureFamily.doubleWeave,
+          threading: ThreadingKind.straight,
+          shafts: 4,
+          over: 2,
+          under: 2,
+          counter: 2,
+          ends: 16,
+          picks: 16),
+      'shadow weave': await repo.generateShadowWeaveDoc(base, const ShadowWeaveParams()),
+    };
+    for (final MapEntry(key: name, value: doc) in generated.entries) {
+      expect(doc.palette, palette, reason: '$name keeps the palette as it was');
+      expect({...doc.warpColors, ...doc.weftColors}, {1, 2},
+          reason: '$name weaves in the draft\'s green and navy');
+      expect((await repo.validateDto(doc)).where((i) => i.isError), isEmpty, reason: name);
+    }
+    expect(generated['overshot']!.warpColors.toSet(), {2}, reason: 'the ground warp is green');
+  });
+
   testWidgets('a 2/2 twill generates the canonical tie-up, validates clean, and renders',
       (tester) async {
     final repo = DraftRepository();

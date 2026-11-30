@@ -422,7 +422,9 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
               const SizedBox(height: 4),
               Text(
                   isWhole
-                      ? 'Replaces the cloth with a complete generated weave (its colors included).'
+                      ? 'Replaces the cloth with a complete generated weave in your colors: the '
+                          "warp's color for the ground, the weft's (or another of yours) for the "
+                          'pattern.'
                       : 'Applies the chosen parts into the draft — non-destructive, so your colors and any untouched areas stay.',
                   style: text.bodySmall
                       ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),

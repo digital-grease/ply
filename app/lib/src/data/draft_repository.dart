@@ -391,16 +391,74 @@ class DraftRepository {
         balance: params.balanced,
       );
 
-  /// Adopt an engine-generated whole draft onto [base]: keep the user's draft IDENTITY (name, notes)
-  /// and unit, take the structure and its colors from the generator. Every generator assumes a
-  /// RISING shed, so on a sinking-shed draft (counterbalance / countermarch) the engine re-expresses
-  /// it with the complementary tie-up: same cloth, tie-up naming the sinking shafts.
+  /// Adopt an engine-generated whole draft onto [base]: keep the user's draft IDENTITY (name, notes),
+  /// unit and colors ([inPaletteOf]), take the structure and which thread gets which color from the
+  /// generator. Every generator assumes a RISING shed, so on a sinking-shed draft (counterbalance /
+  /// countermarch) the engine re-expresses it with the complementary tie-up: same cloth, tie-up
+  /// naming the sinking shafts.
   Future<DraftDoc> _adoptGenerated(DraftDoc base, DraftDto generated) async {
     final gen = fromDto(await draftWithShedDto(dto: generated, shed: _shedKind(base.shed)));
-    return gen.copyWith(
+    return inPaletteOf(base, gen).copyWith(
       name: base.name,
       notes: base.notes,
       unit: base.unit,
+    );
+  }
+
+  /// [generated] recolored into [base]'s palette, so a whole-draft structure (overshot, shadow weave,
+  /// double weave) keeps the weaver's colors the way plain, twill and satin do. The generated colors
+  /// are two roles: 0 is the ground (overshot's warp and tabby, shadow weave's light threads, double
+  /// weave's top layer) and 1 the figure (the pattern weft, the dark threads, the bottom layer).
+  ///
+  /// The ground takes the color the draft's warp uses most; the figure the color its weft uses most
+  /// when that is a different color, otherwise the first different color in the palette (the pattern
+  /// must contrast with the ground to show). Only a palette with no second color gains one: the
+  /// generator's. The palette is otherwise kept as it is, so the brush and every color the weaver
+  /// added stay where they were. Ties go to the lower palette index.
+  @visibleForTesting
+  static DraftDoc inPaletteOf(DraftDoc base, DraftDoc generated) {
+    final palette = List<DraftColor>.of(base.palette);
+    if (palette.isEmpty || generated.palette.isEmpty) return generated;
+    int? mostUsed(List<int> uses) {
+      final counts = <int, int>{};
+      for (final i in uses) {
+        if (i >= 0 && i < palette.length) counts[i] = (counts[i] ?? 0) + 1;
+      }
+      int? best;
+      for (final MapEntry(key: i, value: n) in counts.entries) {
+        if (best == null || n > counts[best]! || (n == counts[best]! && i < best)) best = i;
+      }
+      return best;
+    }
+
+    final ground = mostUsed(base.warpColors) ?? 0;
+    var figure = mostUsed(base.weftColors);
+    if (figure == null || palette[figure] == palette[ground]) {
+      figure = null;
+      for (var i = 0; i < palette.length; i++) {
+        if (palette[i] != palette[ground]) {
+          figure = i;
+          break;
+        }
+      }
+    }
+    // Where each generated color lands in the kept palette.
+    final to = <int>[];
+    for (var i = 0; i < generated.palette.length; i++) {
+      if (i == 0) {
+        to.add(ground);
+      } else if (i == 1 && figure != null) {
+        to.add(figure);
+      } else {
+        palette.add(generated.palette[i]);
+        to.add(palette.length - 1);
+      }
+    }
+    int map(int i) => i >= 0 && i < to.length ? to[i] : i;
+    return generated.copyWith(
+      palette: palette,
+      warpColors: [for (final c in generated.warpColors) map(c)],
+      weftColors: [for (final c in generated.weftColors) map(c)],
     );
   }
 
