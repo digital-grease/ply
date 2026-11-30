@@ -10,7 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/draft_doc.dart' show LayerConstruction;
+import '../data/draft_repository.dart' show DraftRepository, TreadlingFit;
+import '../models/draft_doc.dart' show DraftDoc, DraftTreadled, LayerConstruction;
 import '../models/shadow_weave_params.dart';
 import '../rust/dto.dart' show StructureFamily, ThreadingKind;
 import '../state/draft_editor_notifier.dart';
@@ -25,7 +26,8 @@ Future<void> showStructureSheet(BuildContext context) {
 
 /// The last-used structure choices, so reopening the sheet restores them ("remember & re-tweak").
 /// Persists for the app session; ends/picks are intentionally NOT remembered (they re-seed from the
-/// current draft's size, which is more useful).
+/// current draft's size, which is more useful), nor is the Treadling choice: it starts off whenever
+/// the draft has a treadling to keep ([_StructureSheetState._keepsTreadling]).
 typedef _StructureParams = ({
   StructureFamily family,
   ThreadingKind threading,
@@ -37,7 +39,6 @@ typedef _StructureParams = ({
   ShadowWeaveParams shadow,
   bool applyThreading,
   bool applyTieup,
-  bool applyTreadling,
   String endStart,
   String pickStart,
   LayerConstruction construction,
@@ -89,10 +90,15 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
   bool _balanced = _defaultShadow.balanced;
 
   // Composable application (basic families): which components a Generate (re)writes, and where the
-  // generated patch is placed (so a structure can be laid into a band / one component swapped).
+  // generated patch is placed (so a structure can be laid into a band / one component swapped). The
+  // treadling is rewritten only on request: a draft that has one keeps it (fitted to a new tie-up),
+  // so changing the structure or the threading leaves the weaver's treadling alone.
   bool _applyThreading = true;
   bool _applyTieup = true;
-  bool _applyTreadling = true;
+  late bool _applyTreadling;
+
+  /// Whether the draft has a treadling of its own to keep (fixed while the sheet is open).
+  late final bool _hasTreadling;
   final _endStart = TextEditingController(text: '0');
   final _pickStart = TextEditingController(text: '0');
 
@@ -127,13 +133,14 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
       _restoreShadow(last.shadow);
       _applyThreading = last.applyThreading;
       _applyTieup = last.applyTieup;
-      _applyTreadling = last.applyTreadling;
       _endStart.text = last.endStart;
       _pickStart.text = last.pickStart;
       _construction = last.construction;
     }
     // Seed ends/picks from the current draft when it already has a cloth (overridable, not remembered).
     final draft = ref.read(draftEditorProvider).draft;
+    _hasTreadling = _keepsTreadling(draft);
+    _applyTreadling = !_hasTreadling;
     if (draft.ends > 0) _ends.text = '${draft.ends}';
     if (draft.picks > 0) _picks.text = '${draft.picks}';
   }
@@ -163,6 +170,12 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
   /// Offsets may reach anywhere in a draft, up to the per-axis document cap shared with WIF import.
   static const int _maxThreads = 100000;
 
+  /// True when [draft] has a treadling of its own, which a Generate keeps unless Treadling is chosen.
+  /// A blank cloth or a lift plan has none, so Treadling starts chosen for them.
+  static bool _keepsTreadling(DraftDoc draft) {
+    final drive = draft.drive;
+    return drive is DraftTreadled && drive.treadling.isNotEmpty;
+  }
 
   static int _gcd(int a, int b) => b == 0 ? a : _gcd(b, a % b);
 
@@ -335,6 +348,7 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
     if (_family == StructureFamily.shadowWeave && shadow == null) return;
     setState(() => _generating = true);
     final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final repo = ref.read(repositoryProvider);
       final notifier = ref.read(draftEditorProvider.notifier);
@@ -383,12 +397,13 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
             _defaultShadow,
         applyThreading: _applyThreading,
         applyTieup: _applyTieup,
-        applyTreadling: _applyTreadling,
         endStart: _endStart.text,
         pickStart: _pickStart.text,
         construction: _construction,
       );
+      final note = _treadlingNote(base, doc);
       navigator.pop();
+      if (note != null) messenger.showSnackBar(SnackBar(content: Text(note)));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -397,6 +412,20 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
     } finally {
       if (mounted) setState(() => _generating = false);
     }
+  }
+
+  /// What to tell the weaver when their kept treadling could not be kept: it pressed a treadle the
+  /// new tie-up does not have, so it is now straight ([DraftRepository.fitTreadling]). Null when
+  /// it was kept or redrawn, or when Treadling was chosen or the tie-up is unchanged.
+  String? _treadlingNote(DraftDoc base, DraftDoc result) {
+    if (_wholeDraft.contains(_family) || _applyTreadling || !_applyTieup) return null;
+    final drive = base.drive;
+    if (drive is! DraftTreadled) return null;
+    final fit = DraftRepository.fitTreadling(drive.treadling, result.treadles);
+    if (fit.fit != TreadlingFit.replaced) return null;
+    final has = result.treadles == 1 ? '1 treadle' : '${result.treadles} treadles';
+    return 'Your treadling used treadle ${fit.highest}, and the new tie-up has $has, so it is now '
+        'a straight treadling. Undo brings yours back.';
   }
 
   @override
@@ -480,7 +509,8 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
                 ),
               ],
 
-              // Shadow weave is sized in whole repeats by its own controls.
+              // Shadow weave is sized in whole repeats by its own controls. The basic families use the
+              // picks only for a generated treadling, so the field shows only when Treadling is on.
               if (!isShadow)
                 Row(
                   children: [
@@ -488,8 +518,10 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
                     Expanded(
                         child: _numberField(_ends, 'Warp ends', _threadCount,
                             onChanged: isDouble ? (_) => setState(() {}) : null)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _numField(_picks, 'Picks', _threadCount)),
+                    if (isWhole || _applyTreadling) ...[
+                      const SizedBox(width: 12),
+                      Expanded(child: _numField(_picks, 'Picks', _threadCount)),
+                    ],
                   ],
                 ),
 
@@ -520,11 +552,24 @@ class _StructureSheetState extends ConsumerState<StructureSheet> {
                     ),
                   ],
                 ),
+                if (_hasTreadling)
+                  Text(
+                    _applyTreadling
+                        ? 'Replaces your treadling with a straight treadling.'
+                        : 'Your treadling stays. A straight or point treadling is redrawn over the '
+                            "new tie-up's treadles; any other that needs a treadle the new tie-up "
+                            'lacks becomes straight.',
+                    key: const Key('structure-treadling-note'),
+                    style: text.bodySmall
+                        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
                 Row(
                   children: [
                     Expanded(child: _numField(_endStart, 'Start at end', _offset)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _numField(_pickStart, 'Start at pick', _offset)),
+                    if (_applyTreadling) ...[
+                      const SizedBox(width: 12),
+                      Expanded(child: _numField(_pickStart, 'Start at pick', _offset)),
+                    ],
                   ],
                 ),
               ],

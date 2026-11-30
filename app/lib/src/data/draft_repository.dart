@@ -226,8 +226,10 @@ class DraftRepository {
   /// Generate a complete draft for a weave structure (Phase 3): the engine builds the tie-up
   /// ([family] + [over]/[under]/[counter]) and threading ([threading]) sized to [ends] x [picks],
   /// and we lay a STRAIGHT treadling over them (pick i presses treadle `(i % treadles) + 1`) so a
-  /// twill shows its diagonal. The result is derived from [base] so its palette/unit/name carry over;
-  /// warp/weft colors are reset to fit (warp -> color 0, weft -> color 1 when the palette has one).
+  /// twill shows its diagonal. Without [applyTreadling], the draft's own treadling stays, fitted to
+  /// the new tie-up ([fitTreadling]). The result is derived from [base] so its palette/unit/name
+  /// carry over; warp/weft colors are reset to fit (warp -> color 0, weft -> color 1 when the palette
+  /// has one).
   /// Twill's shaft count is `over + under`; Plain/Satin use [shafts]. The editor commits the result
   /// as one undo entry. Shadow weave takes its own parameters: use [generateShadowWeaveDoc] (passing
   /// [StructureFamily.shadowWeave] here throws an [ArgumentError]).
@@ -468,6 +470,8 @@ class DraftRepository {
   /// and/or a straight treadling of [picks] picks (one treadle per pick, wrapping [effTreadles]) at
   /// [pickStart], OVER [base] — preserving the base's colors/thickness (resized to the new dimensions)
   /// and any untouched regions. A liftplan base is converted to treadled iff the drive is touched.
+  /// A new tie-up without [applyTreadling] keeps the base's treadling, fitted to the new tie-up's
+  /// treadles by [fitTreadling].
   static DraftDoc applyBasicStructure({
     required DraftDoc base,
     required int effShafts,
@@ -516,6 +520,17 @@ class DraftRepository {
     if (genTieup != null) {
       tieupRows = [for (final r in genTieup) r.toList()];
     }
+    // A new tie-up without a new treadling keeps the weaver's treadling, fitted to the tie-up's
+    // treadles ([fitTreadling]), so changing the structure or the threading never discards a
+    // treadling that still works. [refitted] marks the picks whose treadles the fitting changed.
+    List<bool>? refitted;
+    if (genTieup != null && !applyTreadling && baseDrive is DraftTreadled) {
+      final fitted = fitTreadling(treadlingRows, tieupRows.length).treadling;
+      refitted = [
+        for (var p = 0; p < treadlingRows.length; p++) !_sameTreadles(fitted[p], treadlingRows[p])
+      ];
+      treadlingRows = fitted;
+    }
     if (applyTreadling) {
       final need = pickStart + picks;
       while (treadlingRows.length < need) {
@@ -551,25 +566,34 @@ class DraftRepository {
                 : [...src, ...List<double>.filled(len - src.length, 1.0)]));
     final weftPad = base.weftColors.isEmpty ? (base.palette.length > 1 ? 1 : 0) : 0;
 
+    // The picks whose treadles were rewritten: the generated treadling's span, or a pick the fitting
+    // of a kept treadling changed.
+    bool retreadled(int p) =>
+        (applyTreadling && p >= pickStart && p < pickStart + picks) ||
+        (refitted != null && p < refitted.length && refitted[p]);
+
     // Pick roles stay coupled to the picks like the weft colors (new picks are unknown). A pick whose
     // shed the generated treadling REPLACES gets an unknown role too: plain, twill, and satin record
     // no roles, and the old role described the shed that is gone.
     List<PickRole> resizeRoles(List<PickRole> src, int len) {
       if (src.isEmpty) return const <PickRole>[];
-      final out = [for (var p = 0; p < len; p++) p < src.length ? src[p] : PickRole.unknown];
-      if (applyTreadling) {
-        for (var i = 0; i < picks; i++) {
-          out[pickStart + i] = PickRole.unknown;
-        }
-      }
-      return out;
+      return [
+        for (var p = 0; p < len; p++)
+          p < src.length && !retreadled(p) ? src[p] : PickRole.unknown,
+      ];
     }
 
     // Shuttles and strands describe the weft, not the shed, so they stay with their picks like the
     // weft colors (new picks: unknown shuttle, one strand). A shot group is an instruction about a
     // shed, so a group over picks whose shed the generated treadling REPLACES is dropped; any other
     // group is kept only while its picks still share one shed.
-    final replaced = applyTreadling ? (pickStart, pickStart + picks) : null;
+    bool groupRetreadled(ShotGroup g) {
+      for (var p = g.start; p < g.end; p++) {
+        if (retreadled(p)) return true;
+      }
+      return false;
+    }
+
     final out = base.copyWith(
       shafts: newShafts,
       treadles: newTreadles,
@@ -586,13 +610,92 @@ class DraftRepository {
           base.pickStrands.isEmpty ? null : [for (var p = 0; p < newPicks; p++) base.strandsAt(p)],
       shotGroups: [
         for (final g in base.shotGroups)
-          if (replaced == null || g.end <= replaced.$1 || g.start >= replaced.$2) g,
+          if (!groupRetreadled(g)) g,
       ],
       // A per-thread retained WARP/WEFT section desyncs when its axis changes, so it is dropped then;
       // the file's credit and every other kept section stay (null leaves base.retained untouched).
       retained: retainedForSize(base, ends: newEnds, picks: newPicks),
     );
     return withSoundShotGroups(out);
+  }
+
+  /// [treadling] carried onto a tie-up of [treadles] treadles, keeping its pattern when it can.
+  ///
+  /// A straight or point treadling (one treadle a pick, from treadle 1 up to its highest and, for a
+  /// point, back down) is drawn again over all [treadles], so it stays straight or pointed on a
+  /// tie-up with more or fewer treadles ([TreadlingFit.redrawn]). Any other treadling is kept exactly
+  /// when the tie-up has every treadle it presses ([TreadlingFit.kept]). One that presses a treadle
+  /// the tie-up does not have cannot be kept, and becomes a straight treadling
+  /// ([TreadlingFit.replaced]). `highest` is the highest treadle [treadling] pressed. The number of
+  /// picks never changes.
+  static ({List<List<int>> treadling, TreadlingFit fit, int highest}) fitTreadling(
+    List<List<int>> treadling,
+    int treadles,
+  ) {
+    var highest = 0;
+    for (final row in treadling) {
+      for (final t in row) {
+        if (t > highest) highest = t;
+      }
+    }
+    if (treadles < 1 || treadling.isEmpty) {
+      return (treadling: treadling, fit: TreadlingFit.kept, highest: highest);
+    }
+    final shape = _treadlingShape(treadling, highest);
+    if (shape != null) {
+      final drawn = [
+        for (var i = 0; i < treadling.length; i++) [_shapeTreadle(shape, i, treadles)],
+      ];
+      var same = true;
+      for (var i = 0; i < treadling.length && same; i++) {
+        same = _sameTreadles(drawn[i], treadling[i]);
+      }
+      return (
+        treadling: same ? treadling : drawn,
+        fit: same ? TreadlingFit.kept : TreadlingFit.redrawn,
+        highest: highest,
+      );
+    }
+    if (highest <= treadles) {
+      return (treadling: treadling, fit: TreadlingFit.kept, highest: highest);
+    }
+    return (
+      treadling: [
+        for (var i = 0; i < treadling.length; i++) [_shapeTreadle(_Shape.straight, i, treadles)],
+      ],
+      fit: TreadlingFit.replaced,
+      highest: highest,
+    );
+  }
+
+  /// The treadle pick [i] presses in a [shape] treadling over [treadles] treadles (1-based).
+  static int _shapeTreadle(_Shape shape, int i, int treadles) {
+    if (shape == _Shape.straight || treadles < 2) return i % treadles + 1;
+    final k = i % (2 * treadles - 2); // up 1..n, then back down n-1..2
+    return k < treadles ? k + 1 : 2 * treadles - 1 - k;
+  }
+
+  /// Whether [treadling] is a straight or a point treadling over its [highest] treadle (see
+  /// [fitTreadling]), or null for any other. A single treadle, pressed throughout, is neither.
+  static _Shape? _treadlingShape(List<List<int>> treadling, int highest) {
+    if (highest < 2 || treadling.any((row) => row.length != 1)) return null;
+    for (final shape in _Shape.values) {
+      if (shape == _Shape.point && highest < 3) continue; // over 2 treadles a point is straight
+      var matches = true;
+      for (var i = 0; i < treadling.length && matches; i++) {
+        matches = treadling[i][0] == _shapeTreadle(shape, i, highest);
+      }
+      if (matches) return shape;
+    }
+    return null;
+  }
+
+  static bool _sameTreadles(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -1372,6 +1475,21 @@ String regionPreviewErrorMessage(Object error) {
   }
   return previewErrorMessage(error);
 }
+
+/// How [DraftRepository.fitTreadling] carried a treadling onto a new tie-up.
+enum TreadlingFit {
+  /// Exactly as it was: the tie-up has every treadle it presses.
+  kept,
+
+  /// A straight or point treadling, drawn again over the new tie-up's treadles.
+  redrawn,
+
+  /// It pressed a treadle the new tie-up does not have, so it is now a straight treadling.
+  replaced,
+}
+
+/// The treadling patterns [DraftRepository.fitTreadling] draws again over a new tie-up.
+enum _Shape { straight, point }
 
 /// Why [DraftRepository.applyBasicStructure] refused to apply a generated structure: applying it
 /// would have lost existing picks. [toString] is the plain message shown to the user.

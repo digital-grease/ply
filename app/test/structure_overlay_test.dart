@@ -106,7 +106,14 @@ void main() {
       [4, 1]
     ]);
     expect(out.treadles, 4, reason: 'treadle count follows the new tie-up');
-    expect((out.drive as DraftTreadled).treadling.length, 6, reason: 'existing treadling kept');
+    expect((out.drive as DraftTreadled).treadling, const [
+      [1],
+      [2],
+      [3],
+      [4],
+      [1],
+      [2],
+    ], reason: 'the straight treadling is kept straight, over the 4 treadles the tie-up has');
   });
 
   test('dimension growth pads colors with defaults while preserving the existing run', () {

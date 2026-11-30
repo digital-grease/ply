@@ -236,6 +236,55 @@ void main() {
     expect((await repo.validateDto(doc)).where((i) => i.isError), isEmpty);
   });
 
+  testWidgets('a new structure or threading keeps the treadling, fitted to the new tie-up',
+      (tester) async {
+    final repo = DraftRepository();
+    Future<DraftDoc> gen(DraftDoc base, StructureFamily family,
+            {int shafts = 4,
+            ThreadingKind threading = ThreadingKind.straight,
+            bool treadling = false}) =>
+        repo.generateStructureDoc(base,
+            family: family,
+            threading: threading,
+            shafts: shafts,
+            over: 2,
+            under: 2,
+            counter: 2,
+            ends: 16,
+            picks: 16,
+            applyTreadling: treadling);
+    List<int> treadles(DraftDoc d) =>
+        [for (final r in (d.drive as DraftTreadled).treadling) r.single];
+    Future<void> clean(DraftDoc d, String why) async =>
+        expect((await repo.validateDto(d)).where((i) => i.isError), isEmpty, reason: why);
+
+    final twill = await gen(DraftDoc.blank(), StructureFamily.twill, treadling: true);
+    expect(treadles(twill), [for (var i = 0; i < 16; i++) i % 4 + 1]);
+
+    // A point threading keeps the 2/2 twill tie-up, so the treadling stays exactly as it was.
+    final point = await gen(twill, StructureFamily.twill, threading: ThreadingKind.point);
+    expect(treadles(point), treadles(twill));
+    expect(point.threading, isNot(twill.threading));
+    // A 5-shaft satin: the straight treadling stays straight, over the satin's 5 treadles.
+    final satin = await gen(twill, StructureFamily.satin, shafts: 5);
+    expect(satin.treadles, 5);
+    expect(treadles(satin), [for (var i = 0; i < 16; i++) i % 5 + 1]);
+    await clean(satin, 'satin');
+
+    // A treadling of the weaver's own, in double shots: the satin has every treadle it uses.
+    const mine = [1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 2, 2, 1, 1, 2, 2];
+    final custom = twill.copyWith(
+        drive: DraftTreadled(
+            tieup: (twill.drive as DraftTreadled).tieup, treadling: [for (final t in mine) [t]]));
+    final kept = await gen(custom, StructureFamily.satin, shafts: 5);
+    expect(treadles(kept), mine);
+    await clean(kept, 'my treadling on a satin');
+    // Plain weave has 2 treadles; treadles 3 and 4 are gone, so the treadling becomes straight.
+    final plain = await gen(custom, StructureFamily.plain);
+    expect(treadles(plain), [for (var i = 0; i < 16; i++) i % 2 + 1]);
+    await clean(plain, 'plain');
+  });
+
   testWidgets('a generated structure survives save -> reopen (tie-up persists, validate clean)',
       (tester) async {
     final repo = DraftRepository();

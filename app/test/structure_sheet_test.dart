@@ -96,7 +96,7 @@ String shadowSize(WidgetTester t) =>
 
 Finder blockField(String letter) => find.widgetWithText(TextFormField, letter);
 
-Future<ProviderContainer> openSheet(WidgetTester t, FakeStructureRepo repo) async {
+Future<ProviderContainer> openSheet(WidgetTester t, FakeStructureRepo repo, {DraftDoc? draft}) async {
   // A tall viewport so the composable sheet (family params + Apply chips + offsets) fits without the
   // Generate button scrolling off the test's default 600px height.
   t.view.physicalSize = const Size(800, 1600);
@@ -107,7 +107,7 @@ Future<ProviderContainer> openSheet(WidgetTester t, FakeStructureRepo repo) asyn
   });
   final c = ProviderContainer(overrides: [repositoryProvider.overrideWithValue(repo)]);
   addTearDown(c.dispose);
-  c.read(draftEditorProvider.notifier).load(DraftDoc.blank(shafts: 4, treadles: 4));
+  c.read(draftEditorProvider.notifier).load(draft ?? DraftDoc.blank(shafts: 4, treadles: 4));
   await t.pumpWidget(
     UncontrolledProviderScope(
       container: c,
@@ -502,20 +502,137 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Satin').last); // _onFamily seeds shafts 5 / counter 2 (valid)
     await t.pumpAndSettle();
-    await t.tap(find.widgetWithText(FilterChip, 'Treadling')); // deselect
+    await t.tap(find.widgetWithText(FilterChip, 'Tie-up')); // deselect
     await t.pumpAndSettle();
     await t.tap(find.text('Generate'));
     await t.pumpAndSettle();
     expect(repo.args!.family, StructureFamily.satin);
-    expect(repo.args!.applyTreadling, isFalse);
+    expect(repo.args!.applyTieup, isFalse);
 
-    // Reopen (same container) — the sheet should restore Satin + the deselected Treadling.
+    // Reopen (same container) — the sheet should restore Satin + the deselected Tie-up.
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
     expect(find.text('Satin'), findsOneWidget, reason: 'family restored');
     await t.tap(find.text('Generate'));
     await t.pumpAndSettle();
-    expect(repo.args!.applyTreadling, isFalse, reason: 'component choice restored');
+    expect(repo.args!.applyTieup, isFalse, reason: 'component choice restored');
+  });
+
+  group("the draft's own treadling", () {
+    /// A 2/2 twill threaded straight over 8 ends, with [treadling] on a 4-treadle tie-up.
+    DraftDoc treadled(List<int> treadling, {int treadles = 4}) =>
+        DraftDoc.blank(shafts: 4, treadles: treadles).copyWith(
+          threading: [for (var i = 0; i < 8; i++) [i % 4 + 1]],
+          drive: DraftTreadled(
+            tieup: [for (var i = 0; i < treadles; i++) [i % 4 + 1, (i + 1) % 4 + 1]],
+            treadling: [for (final n in treadling) [n]],
+          ),
+          warpColors: List.filled(8, 0),
+          weftColors: List.filled(treadling.length, 1),
+        );
+
+    bool treadlingChosen(WidgetTester t) =>
+        t.widget<FilterChip>(find.widgetWithText(FilterChip, 'Treadling')).selected;
+    String note(WidgetTester t) =>
+        t.widget<Text>(find.byKey(const Key('structure-treadling-note'))).data!;
+
+    testWidgets('is kept by default: Treadling starts off, says so, and the pick fields hide',
+        (t) async {
+      final repo = FakeStructureRepo();
+      await openSheet(t, repo, draft: treadled(const [1, 2, 3, 4, 3, 2]));
+      expect(treadlingChosen(t), isFalse);
+      expect(
+          note(t),
+          'Your treadling stays. A straight or point treadling is redrawn over the '
+          "new tie-up's treadles; any other that needs a treadle the new tie-up lacks becomes "
+          'straight.');
+      expect(find.widgetWithText(TextFormField, 'Picks'), findsNothing,
+          reason: 'the picks size only a generated treadling');
+      expect(find.widgetWithText(TextFormField, 'Start at pick'), findsNothing);
+      // Change the threading to a point draw, the way a weaver tries a new threading.
+      await t.tap(find.text('Straight draw'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Point draw').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Generate'));
+      await t.pumpAndSettle();
+      expect(repo.args!.threading, ThreadingKind.point);
+      expect(repo.args!.applyThreading, isTrue);
+      expect(repo.args!.applyTieup, isTrue);
+      expect(repo.args!.applyTreadling, isFalse, reason: 'the treadling is not rewritten');
+    });
+
+    testWidgets('choosing Treadling says it replaces yours and brings the pick fields back',
+        (t) async {
+      final repo = FakeStructureRepo();
+      await openSheet(t, repo, draft: treadled(const [1, 2, 3, 4]));
+      await t.tap(find.widgetWithText(FilterChip, 'Treadling'));
+      await t.pumpAndSettle();
+      expect(note(t), 'Replaces your treadling with a straight treadling.');
+      expect(find.widgetWithText(TextFormField, 'Picks'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Start at pick'), findsOneWidget);
+      await t.tap(find.text('Generate'));
+      await t.pumpAndSettle();
+      expect(repo.args!.applyTreadling, isTrue);
+      expect(repo.args!.picks, 4, reason: 'seeded from the draft');
+    });
+
+    testWidgets('the choice is not remembered: a draft with a treadling starts it off again',
+        (t) async {
+      final repo = FakeStructureRepo()..returnDoc = treadled(const [1, 2, 3, 4]);
+      await openSheet(t, repo, draft: treadled(const [1, 2, 3, 4]));
+      await t.tap(find.widgetWithText(FilterChip, 'Treadling'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Generate'));
+      await t.pumpAndSettle();
+      expect(repo.args!.applyTreadling, isTrue);
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      expect(treadlingChosen(t), isFalse);
+    });
+
+    testWidgets('a blank cloth has none to keep, so Treadling starts on', (t) async {
+      await openSheet(t, FakeStructureRepo());
+      expect(treadlingChosen(t), isTrue);
+      expect(find.byKey(const Key('structure-treadling-note')), findsNothing);
+    });
+
+    testWidgets('a lift plan starts with Treadling on', (t) async {
+      final lift = treadled(const [1, 2]).copyWith(
+          treadles: 0,
+          drive: DraftLiftplan(liftplan: const [
+            [1, 2],
+            [3, 4],
+          ]));
+      await openSheet(t, FakeStructureRepo(), draft: lift);
+      expect(treadlingChosen(t), isTrue);
+      expect(find.byKey(const Key('structure-treadling-note')), findsNothing);
+    });
+
+    testWidgets('a treadling that cannot be kept is announced after Generate', (t) async {
+      // Treadle 6 on a 6-treadle tie-up; the new 2/2 twill has 4 treadles.
+      final repo = FakeStructureRepo()..returnDoc = treadled(const [1, 2, 3, 4, 1, 2]);
+      await openSheet(t, repo, draft: treadled(const [1, 6, 2, 5, 1, 6], treadles: 6));
+      await t.tap(find.text('Generate'));
+      await t.pumpAndSettle();
+      expect(
+          find.text('Your treadling used treadle 6, and the new tie-up has 4 treadles, so it is '
+              'now a straight treadling. Undo brings yours back.'),
+          findsOneWidget);
+    });
+
+    testWidgets('a kept or redrawn treadling is not announced', (t) async {
+      for (final kept in [
+        const [1, 2, 3, 4, 3, 2], // a point: redrawn over the new treadles
+        const [2, 2, 4, 4], // fits the new tie-up: kept
+      ]) {
+        final repo = FakeStructureRepo()..returnDoc = treadled(const [1, 2, 3, 4], treadles: 5);
+        await openSheet(t, repo, draft: treadled(kept));
+        await t.tap(find.text('Generate'));
+        await t.pumpAndSettle();
+        expect(find.byType(SnackBar), findsNothing, reason: '$kept');
+      }
+    });
   });
 
   group('double weave construction (M8-09)', () {
