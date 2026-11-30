@@ -1,6 +1,7 @@
-// The palette editor: a modal bottom sheet of swatch tiles (tap a tile to edit its RGB, the corner
-// badge to remove it, "Add color" to append). It floats over the live drawdown so the cloth stays
-// visible while editing. Opened from the DimensionsBar's "Colors N" chip.
+// The palette editor: a modal bottom sheet of swatch tiles (tap a tile to paint with it, long-press
+// to edit its RGB, the corner badge to remove it, "Add color" to append and paint with the new color).
+// It floats over the live drawdown so the cloth stays visible while editing. Opened from the
+// DimensionsBar's "Colors N" chip.
 //
 // WIRING. setPaletteColor / addPaletteColor are PURE reducers (edit-in-place / append never shift a
 // warp/weft index, so nothing dangles). REMOVE renumbers indices, so it routes through the engine
@@ -22,6 +23,17 @@ import 'rgb_color_picker.dart';
 Future<void> showPaletteSheet(BuildContext context) {
   return showAdaptiveSheet<void>(context, child: const PaletteSheet());
 }
+
+/// The sheet's one line of help: how to choose, edit and use a color. Only the color bands take a
+/// color (the threading, tie-up, treadling and drawdown cells are on or off).
+const String kPaletteHint = 'Tap a color to paint with it, long-press to edit it. Paint threads in '
+    'the color row above the threading and the color column beside the picks.';
+
+/// A swatch tile's size, its color square (bottom-left) and its remove badge (top-right). The badge
+/// covers only the square's top-right corner, never its middle.
+const double kSwatchTile = 64;
+const double kSwatchSize = 48;
+const double kSwatchBadge = 28;
 
 class PaletteSheet extends ConsumerStatefulWidget {
   const PaletteSheet({super.key});
@@ -69,7 +81,7 @@ class _PaletteSheetState extends ConsumerState<PaletteSheet> {
               ],
             ),
             Text(
-              'Tap to choose the brush color, long-press to edit.',
+              kPaletteHint,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             if (_error != null)
@@ -112,14 +124,17 @@ class _PaletteSheetState extends ConsumerState<PaletteSheet> {
     ref.read(draftEditorProvider.notifier).setPaletteColor(idx, picked);
   }
 
-  /// Add a color: open the picker (seeded mid-gray); on "Use color" append it as ONE undo entry. On
-  /// Cancel, nothing is added (cleaner than appending a stray gray swatch first).
+  /// Add a color: open the picker (seeded mid-gray); on "Use color" append it as ONE undo entry and
+  /// make it the brush, since a color is added to paint with. On Cancel, nothing is added (cleaner
+  /// than appending a stray gray swatch first).
   Future<void> _add() async {
     if (_removing) return;
     final picked = await showRgbColorPicker(context,
         initial: const DraftColor(r: 128, g: 128, b: 128), title: 'Add color');
     if (picked == null || !mounted) return;
     ref.read(draftEditorProvider.notifier).addPaletteColor(picked);
+    ref.read(activePaletteColorProvider.notifier).state =
+        ref.read(draftEditorProvider).draft.palette.length - 1;
   }
 
   /// Remove a color via the engine (safe remap), confirming first only when threads reference it.
@@ -214,9 +229,12 @@ class _SwatchTile extends StatelessWidget {
       selected: selected,
       child: SizedBox(
         // The badge sits ENTIRELY inside this box (no negative Positioned / Clip.none), so its whole
-        // tap target is hittable — a child painted outside the parent never receives pointers.
-        width: 56,
-        height: 56,
+        // tap target is hittable — a child painted outside the parent never receives pointers. Its
+        // tap target is exactly the badge in the swatch's top-right corner ([kSwatchBadge]); the
+        // padded target a button gets by default reached over the swatch's middle, so a tap meant to
+        // choose the color removed it.
+        width: kSwatchTile,
+        height: kSwatchTile,
         child: Stack(
           children: [
             Positioned(
@@ -227,8 +245,8 @@ class _SwatchTile extends StatelessWidget {
                 onLongPress: onLongPress,
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  width: 44,
-                  height: 44,
+                  width: kSwatchSize,
+                  height: kSwatchSize,
                   alignment: Alignment.bottomRight,
                   decoration: BoxDecoration(
                     color: fill,
@@ -250,14 +268,16 @@ class _SwatchTile extends StatelessWidget {
               top: 0,
               right: 0,
               child: IconButton(
-                visualDensity: VisualDensity.compact,
                 iconSize: 16,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                constraints: const BoxConstraints.tightFor(width: kSwatchBadge, height: kSwatchBadge),
                 tooltip: canRemove ? 'Remove color' : 'A draft needs at least one color',
                 style: IconButton.styleFrom(
                   backgroundColor: colors.surfaceContainerHighest,
                   foregroundColor: colors.onSurfaceVariant,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size.square(kSwatchBadge),
+                  maximumSize: const Size.square(kSwatchBadge),
                 ),
                 onPressed: canRemove ? onRemove : null,
                 icon: const Icon(Icons.close),

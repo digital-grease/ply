@@ -121,6 +121,10 @@ const List<FaqSection> kFaq = [
       "A treadled draft uses a tie-up plus a treadling sequence (how a foot loom works), while a liftplan lists the raised shafts directly for each pick (common for table looms and dobby). Ply can convert a treadled draft to a liftplan with one menu action, but that is one-way and lossy: the tie-up and treadling are dropped and cannot be rebuilt, though you can undo right after.",
     ),
     FaqEntry(
+      "How do I color the warp and weft threads in a weaving draft?",
+      "Tap Colors below the draft. Tap a color to paint with it (a color you add is ready to paint with straight away), long-press a color to change it, or tap the x in its corner to remove it. Then tap or drag along the color row above the threading to color warp ends, and down the color column to the left of the picks (or the markers to the right of the treadling) to color picks. The threading, tie-up, treadling and drawdown cells say which shafts and treadles work, so they do not take a color. Overshot, shadow weave and double weave from Structure are woven in your colors: the warp's color for the ground, and the weft's, or another of your colors, for the pattern.",
+    ),
+    FaqEntry(
       "Can Ply help me figure out my sett and how much yarn to buy?",
       "Yes, the planning calculator has three independent tools: suggest a sett from your wraps-per-inch and structure (plain, twill, or satin), estimate warp yarn from finished length, ends, loom waste and take-up, and estimate weft yarn from picks, woven width and length. In a draft, tap Calculator below it: the calculator reads the draft (its ends, and the strands in each pick) but never changes it. To plan before there is a draft, open the Calculators tab on the home screen and choose Weaving.",
     ),

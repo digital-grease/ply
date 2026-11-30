@@ -99,6 +99,28 @@ void main() {
     expect(st.undo.length, 1);
   });
 
+  testWidgets('an added color becomes the brush', (tester) async {
+    // Regression: the new color was appended but the brush stayed on color 1, so painting right
+    // after adding a color painted the old one.
+    final c = await pumpSheet(tester, FakePaletteRepo());
+    expect(c.read(activePaletteColorProvider), 0);
+    await tester.tap(find.text('Add color'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use color'));
+    await tester.pumpAndSettle();
+    expect(c.read(activePaletteColorProvider), 3, reason: 'the 4th color, just added');
+  });
+
+  testWidgets('Add -> Cancel leaves the brush where it was', (tester) async {
+    final c = await pumpSheet(tester, FakePaletteRepo());
+    c.read(activePaletteColorProvider.notifier).state = 1;
+    await tester.tap(find.text('Add color'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(c.read(activePaletteColorProvider), 1);
+  });
+
   testWidgets('Add -> Cancel adds nothing', (tester) async {
     final c = await pumpSheet(tester, FakePaletteRepo());
     await tester.tap(find.text('Add color'));
@@ -257,9 +279,40 @@ void main() {
     expect(c.read(activePaletteColorProvider), 0);
   });
 
-  testWidgets('the sheet shows the brush hint', (tester) async {
+  testWidgets('tapping the MIDDLE of a swatch chooses it and removes nothing', (tester) async {
+    // Regression: the remove badge's padded tap target reached over the middle of the swatch, so a
+    // tap meant to choose a color removed it (an unused one with no question asked).
+    final repo = FakePaletteRepo();
+    final c = await pumpSheet(tester, repo);
+    for (final (label, index) in [('3', 2), ('2', 1), ('1', 0)]) {
+      final swatch = find.ancestor(of: find.text(label), matching: find.byType(InkWell));
+      await tester.tapAt(tester.getCenter(swatch));
+      await tester.pumpAndSettle();
+      expect(c.read(activePaletteColorProvider), index, reason: 'color $label is the brush');
+    }
+    expect(repo.removeCount, 0);
+    expect(find.text('Remove this color?'), findsNothing);
+    expect(c.read(draftEditorProvider).draft.palette.length, 3);
+  });
+
+  testWidgets("each remove badge's tap target is the badge alone, clear of its swatch's middle",
+      (tester) async {
     await pumpSheet(tester, FakePaletteRepo());
-    expect(find.textContaining('Tap to choose the brush color'), findsOneWidget);
+    for (final label in ['1', '2', '3']) {
+      final swatch = find.ancestor(of: find.text(label), matching: find.byType(InkWell));
+      final tile = find.ancestor(of: swatch, matching: find.byType(Stack)).first;
+      final badge = find.descendant(of: tile, matching: find.byType(IconButton));
+      final target = tester.getRect(badge);
+      expect(target.size, const Size.square(kSwatchBadge));
+      expect(target.contains(tester.getCenter(swatch)), isFalse);
+      expect(tester.getRect(swatch).size, const Size.square(kSwatchSize));
+    }
+  });
+
+  testWidgets('the sheet shows the brush hint, saying where colors are painted', (tester) async {
+    await pumpSheet(tester, FakePaletteRepo());
+    expect(find.text(kPaletteHint), findsOneWidget);
+    expect(kPaletteHint, contains('color row above the threading'));
   });
 
   testWidgets('a large palette on a SHORT viewport scrolls instead of overflowing', (tester) async {
