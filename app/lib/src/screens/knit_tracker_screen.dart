@@ -1,7 +1,8 @@
 // Knit a pattern row by row (ADR 0023): the chart row, or the section step and the row inside it, with
 // what to knit and the stitch count after it; Next when it is knitted, Previous to correct, Go to,
 // Undo, notes pinned to a place and the log. The place is written at once to the project's own
-// progress record (never to the pattern), so closing the app at any row resumes there, offline.
+// progress record (never to the pattern), so closing the app at any row resumes there, offline. Show
+// on chart goes back to the editor with the row on screen highlighted ([KnitTrackerScreen.onShow]).
 
 import 'dart:math' as math;
 
@@ -12,7 +13,7 @@ import '../data/library_backup.dart' show BackupCraft;
 import '../data/progress_repository.dart' show ProgressStatus;
 import '../data/work_repository.dart';
 import '../models/progress.dart';
-import '../rust/knit_dto.dart' show KnitPatternDto;
+import '../rust/knit_dto.dart' show KnitLocationDto, KnitLocationKind, KnitPatternDto;
 import '../rust/progress_dto.dart';
 import '../state/progress_controller.dart';
 import '../widgets/progress_panels.dart';
@@ -108,12 +109,25 @@ class KnitPlaceWords {
   static bool isRound(KnitWorkUnitDto u) => (u.label ?? '').contains('rnd');
 }
 
+/// Where [unit] is in the pattern, for Show: its chart row (0-based, as the chart stores it), or
+/// the section step of a step that works no chart rows. Null when it has neither.
+KnitLocationDto? knitShowLocation(KnitWorkUnitDto unit) {
+  final row = unit.chartRow;
+  if (row != null && row >= 1) return KnitLocationDto(kind: KnitLocationKind.row, row: row - 1);
+  final section = unit.section;
+  if (section != null) {
+    return KnitLocationDto(kind: KnitLocationKind.step, section: section, step: unit.step);
+  }
+  return null;
+}
+
 class KnitTrackerScreen extends ConsumerStatefulWidget {
   const KnitTrackerScreen({
     required this.projectId,
     required this.pattern,
     required this.name,
     this.unsavedEdits = false,
+    this.onShow,
     super.key,
   });
 
@@ -126,6 +140,11 @@ class KnitTrackerScreen extends ConsumerStatefulWidget {
 
   /// The editor holds changes not yet saved (the tracker follows the pattern on screen, and says so).
   final bool unsavedEdits;
+
+  /// Show the place being knitted in the pattern: called with its chart row, or with its section step
+  /// when the step works no chart rows ([knitShowLocation]), once the tracker has closed. The editor
+  /// that opened the tracker passes this; without it there is no Show button.
+  final ValueChanged<KnitLocationDto>? onShow;
 
   @override
   ConsumerState<KnitTrackerScreen> createState() => _KnitTrackerScreenState();
@@ -506,6 +525,15 @@ class _KnitTrackerScreenState extends ConsumerState<KnitTrackerScreen> {
     await _go(chosen, LogKind.jump);
   }
 
+  /// Close the tracker and show [where] in the pattern, in the editor below it. The place stays as it
+  /// is: Knit row by row opens at it again.
+  void _show(KnitLocationDto where) {
+    final show = widget.onShow;
+    if (show == null) return;
+    Navigator.of(context).pop();
+    show(where);
+  }
+
   Future<void> _clear() async {
     final c = _c;
     if (c == null || !await confirmClearProgress(context)) return;
@@ -623,6 +651,7 @@ class _KnitTrackerScreenState extends ConsumerState<KnitTrackerScreen> {
         ? work.sectionNotes[u.section!]
         : null;
     final atStart = unit == 0 && place.row == 1 && place.repeat == 1;
+    final where = widget.onShow == null ? null : knitShowLocation(u);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -692,7 +721,19 @@ class _KnitTrackerScreenState extends ConsumerState<KnitTrackerScreen> {
           ].join(', '),
           style: text.titleSmall?.copyWith(color: cs.onSurfaceVariant),
         ),
-        const SizedBox(height: 12),
+        if (where != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('tracker-show'),
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+              onPressed: () => _show(where),
+              icon: Icon(where.kind == KnitLocationKind.row ? Icons.grid_on : Icons.list_alt),
+              label: Text(where.kind == KnitLocationKind.row ? 'Show on chart' : 'Show in Sections'),
+            ),
+          )
+        else
+          const SizedBox(height: 12),
         Text(textOf(u), key: const ValueKey('tracker-action'), style: text.titleLarge),
         if (u.every != null)
           Padding(

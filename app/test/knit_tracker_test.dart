@@ -407,4 +407,75 @@ void main() {
     final brackets = KnitPlaceWords(sections(headings: ['(' * 300, 'Section 2']));
     expect(brackets.label(const KnitPlace(2, row: 5)), 'Step 3, row 5');
   });
+
+  group('Show on chart', () {
+    /// The tracker opened over another page, as the editor opens it, keeping what Show hands back.
+    Future<List<KnitLocationDto>> openOver(WidgetTester tester, KnitWorkDto work) async {
+      final shown = <KnitLocationDto>[];
+      await pumpTracker(
+          tester,
+          Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<void>(
+                      builder: (_) => KnitTrackerScreen(
+                          projectId: id, pattern: pattern, name: 'Sock', onShow: shown.add))),
+                  child: const Text('the editor'),
+                ),
+              ),
+            ),
+          ),
+          trackerOverrides(docs, FakeWork(knit: work)));
+      await tapAndSettle(tester, find.text('the editor'));
+      expect(find.byType(KnitTrackerScreen), findsOneWidget);
+      return shown;
+    }
+
+    testWidgets('closes the tracker and hands back the chart row being knitted', (tester) async {
+      await writeRecord(tester, const KnitPlace(1, repeat: 2), units: 3);
+      final shown = await openOver(tester, chart());
+      expect(place('Row 2 (RS)'), findsOneWidget, reason: 'time 2, from the other side');
+      expect(find.widgetWithText(TextButton, 'Show on chart'), findsOneWidget);
+      await tapAndSettle(tester, find.byKey(const ValueKey('tracker-show')));
+      expect(find.byType(KnitTrackerScreen), findsNothing);
+      expect(find.text('the editor'), findsOneWidget);
+      expect(shown, const [KnitLocationDto(kind: KnitLocationKind.row, row: 1)],
+          reason: 'chart row 2 is stored as row 1, whichever time through');
+      expect((await stored(tester)).place, const KnitPlace(1, repeat: 2),
+          reason: 'showing the row does not move the place');
+    });
+
+    testWidgets('a step that works no chart rows is shown in Sections', (tester) async {
+      final shown = await openOver(tester, sections());
+      expect(place('Step 1'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Show in Sections'), findsOneWidget);
+      await tapAndSettle(tester, find.byKey(const ValueKey('tracker-show')));
+      expect(shown, const [KnitLocationDto(kind: KnitLocationKind.step, section: 0, step: 0)]);
+    });
+
+    testWidgets('without a pattern to show it in, there is no Show button', (tester) async {
+      await pumpTracker(tester, tracker(), trackerOverrides(docs, FakeWork(knit: chart())));
+      expect(find.byKey(const ValueKey('tracker-action')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tracker-show')), findsNothing);
+    });
+
+    test('a chart-rows step shows its chart row; a line with no place shows nothing', () {
+      KnitWorkUnitDto unit({int? section, int? step, int? chartRow}) => KnitWorkUnitDto(
+          section: section,
+          step: step,
+          chartRow: chartRow,
+          text: 'k4',
+          count: '4 sts',
+          rows: 1,
+          opaque: false,
+          prefix: '',
+          laterPrefix: '');
+      expect(knitShowLocation(unit(section: 1, step: 2, chartRow: 5)),
+          const KnitLocationDto(kind: KnitLocationKind.row, row: 4));
+      expect(knitShowLocation(unit(section: 1, step: 2)),
+          const KnitLocationDto(kind: KnitLocationKind.step, section: 1, step: 2));
+      expect(knitShowLocation(unit()), isNull);
+    });
+  });
 }

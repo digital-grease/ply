@@ -1077,6 +1077,26 @@ void main() {
       expect(_lineText(_ok, 'Row 3 of 3'), findsOneWidget);
     });
 
+    testWidgets('Show on chart goes back to the editor with the row highlighted and in view',
+        (tester) async {
+      _write(docs, BackupCraft.knitting, _ok, _knit(1));
+      final repo = knits([_ok]);
+      await _pump(tester, const KnitLibraryScreen(), overrides(repo));
+      await _tap(tester, _line(_ok));
+      expect(_trackerPlace('Row 2 (WS)'), findsOneWidget);
+      await _tap(tester, find.text('Show on chart'));
+      expect(find.byType(KnitTrackerScreen), findsNothing);
+      expect(find.byType(KnitEditorScreen), findsOneWidget);
+      final c = ProviderScope.containerOf(tester.element(find.byType(KnitEditorScreen)));
+      expect(c.read(knitSelectionProvider), const KnitSelection(1, 0, 1, 3),
+          reason: 'the whole of chart row 2 (stored 0-based) is highlighted');
+      expect(c.read(knitRevealProvider)?.row, 1, reason: 'and brought into view');
+      expect(find.byKey(const ValueKey('knit-selection')), findsOneWidget);
+      // Showing it wrote nothing: the tile still reads the record as it was, at row 2.
+      await _back(tester);
+      expect(_lineText(_ok, 'Chart row 2 of 3'), findsOneWidget);
+    });
+
     testWidgets(
         'a tile in sections says the place in the tracker\'s words; old or broken words are not '
         'shown', (tester) async {

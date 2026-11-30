@@ -213,6 +213,7 @@ class _KnitEditorScreenState extends ConsumerState<KnitEditorScreen>
 
   /// Open the row-by-row tracker on the pattern as it is on screen. Progress is kept with the saved
   /// pattern, so an unsaved pattern is asked to be saved first; the tracker never writes the pattern.
+  /// Its Show on chart comes back here and highlights the row, as a finding's Show does.
   void _openTracker() {
     final id = _id;
     if (id == null) {
@@ -226,6 +227,9 @@ class _KnitEditorScreenState extends ConsumerState<KnitEditorScreen>
         pattern: editor.pattern,
         name: _name,
         unsavedEdits: editor.isDirty,
+        onShow: (where) {
+          if (mounted) showKnitPlace(context, ref, where);
+        },
       ),
     ));
   }
