@@ -9,9 +9,10 @@ import 'package:path/path.dart' as p;
 import '../data/draft_repository.dart';
 import '../data/library_backup.dart' show BackupCraft;
 import '../models/draft_meta.dart';
-import '../models/loom_type.dart';
+import '../models/loom_profile.dart';
 import '../state/backup_providers.dart' show backupFileAccessProvider;
 import '../state/editor_providers.dart' show draftLibraryWritesProvider;
+import '../state/loom_providers.dart' show loomLibraryProvider;
 import '../state/thumbnail_providers.dart';
 import '../util/responsive.dart';
 import '../widgets/draft_notes_dialog.dart';
@@ -177,18 +178,25 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with LibraryPlace
     }
   }
 
-  /// Start a from-scratch draft: pick the loom type, then open the editor on a blank document set up
-  /// for it (no source WIF, no meta). The editor prompts for name/author/notes on its first save and
-  /// pops `true` when it lands in the library.
+  /// True from a New draft tap until its loom picker closes, so a second tap while My looms is read
+  /// opens no second picker.
+  bool _pickingLoom = false;
+
+  /// Start a from-scratch draft: pick one of My looms or a loom type, then open the editor on a blank
+  /// document set up for it (no source WIF, no meta). A loom from My looms gives the draft its type,
+  /// shafts and treadles, and the draft is planned for that loom. The editor prompts for
+  /// name/author/notes on its first save and pops `true` when it lands in the library.
   Future<void> _newDraft() async {
-    final loom = await showLoomTypePicker(context, current: LoomType.jack);
+    if (_pickingLoom) return;
+    final loom = await _pickNewDraftLoom();
     if (loom == null || !mounted) return; // dismissed the picker -> no new draft
     final navigator = Navigator.of(context);
     final saved = await navigator.push<bool>(
       MaterialPageRoute(
         builder: (_) => EditorScreen(
-          initialDoc: blankDraftForLoom(loom),
-          initialLoomType: loom,
+          initialDoc: loom.blankDraft,
+          initialLoomType: loom.type,
+          initialLoomPlan: loom.plan,
           title: 'New draft',
         ),
       ),
@@ -196,6 +204,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with LibraryPlace
     if (saved == true) {
       _snack('Saved to library.');
       await _refresh();
+    }
+  }
+
+  /// The loom picker for a new draft, offering My looms when it can be read (a new draft can always
+  /// start from a loom type). Null when dismissed.
+  Future<NewDraftLoom?> _pickNewDraftLoom() async {
+    _pickingLoom = true;
+    try {
+      var looms = const <LoomProfile>[];
+      String? loomsNote;
+      try {
+        final library = await ref.read(loomLibraryProvider.future);
+        looms = library.looms;
+        loomsNote = library.readOnlyReason;
+      } catch (_) {
+        loomsNote = 'My looms could not be read.';
+      }
+      if (!mounted) return null;
+      return await showNewDraftLoomPicker(context, looms: looms, loomsNote: loomsNote);
+    } finally {
+      _pickingLoom = false;
     }
   }
 

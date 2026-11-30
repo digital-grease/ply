@@ -8,15 +8,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ply/src/data/draft_repository.dart';
 import 'package:ply/src/models/draft_doc.dart';
 import 'package:ply/src/models/draft_issue.dart';
+import 'package:ply/src/data/loom_repository.dart' show LoomFileStatus;
 import 'package:ply/src/models/draft_meta.dart';
+import 'package:ply/src/models/loom_profile.dart';
 import 'package:ply/src/models/loom_type.dart';
 import 'package:ply/src/screens/editor_screen.dart';
 import 'package:ply/src/screens/library_screen.dart';
 import 'package:ply/src/state/draft_editor_notifier.dart';
 import 'package:ply/src/state/editor_providers.dart';
+import 'package:ply/src/state/loom_providers.dart';
+
+import 'loom_test_support.dart';
 
 // Host coverage for the Phase 5.2 Library changes: the two-FAB layout (distinct hero tags), the
-// empty-state call to action, and the New-draft FAB pushing the editor on a fresh blank doc.
+// empty-state call to action, and the New-draft FAB pushing the editor on a fresh blank doc, set up
+// from a loom type or from one of My looms.
 
 /// A repository stub: `list()` is controllable, and the editor-facing methods are stubbed so the
 /// EditorScreen the New-draft FAB pushes can build host-side (it reads `repositoryProvider`).
@@ -81,9 +87,13 @@ class SlowSaveLibraryRepo extends FakeLibraryRepo {
   }
 }
 
-Future<ProviderContainer> pumpLibrary(WidgetTester tester, FakeLibraryRepo repo) async {
+Future<ProviderContainer> pumpLibrary(WidgetTester tester, FakeLibraryRepo repo,
+    {FakeLoomRepository? looms}) async {
   final container = ProviderContainer(
-    overrides: [repositoryProvider.overrideWithValue(repo)],
+    overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      loomRepositoryProvider.overrideWithValue(looms ?? FakeLoomRepository()),
+    ],
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
@@ -157,6 +167,124 @@ void main() {
     expect(editor.meta, isNull, reason: 'no meta -> the editor prompts on first save');
     expect(editor.id, isNull, reason: 'a new draft mints its id at save');
     expect(editor.initialLoomType, LoomType.jack, reason: 'the chosen loom flows into the editor');
+  });
+
+  group('a new draft from My looms', () {
+    /// A countermarch loom with eight shafts and ten treadles.
+    const countermarch = LoomProfile(
+        id: 'loom-cm',
+        name: 'Big countermarch',
+        type: LoomType.countermarch,
+        shafts: 8,
+        treadles: 10);
+
+    /// A sixteen-shaft dobby whose treadles were recorded anyway.
+    const dobby = LoomProfile(
+        id: 'loom-dobby', name: 'Dobby', type: LoomType.dobby, shafts: 16, treadles: 2);
+
+    Future<EditorScreen> pickLoom(WidgetTester tester, String loomId,
+        {List<LoomProfile> looms = const [countermarch, dobby, borrowedLoom]}) async {
+      await pumpLibrary(tester, FakeLibraryRepo([_entry('a')]),
+          looms: FakeLoomRepository(looms: looms));
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New draft'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('new-draft-loom-$loomId')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      return tester.widget<EditorScreen>(find.byType(EditorScreen));
+    }
+
+    testWidgets('the picker lists My looms above the loom types', (tester) async {
+      await pumpLibrary(tester, FakeLibraryRepo([_entry('a')]),
+          looms: FakeLoomRepository(looms: const [countermarch, dobby]));
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New draft'));
+      await tester.pumpAndSettle();
+      expect(find.text('My looms'), findsOneWidget);
+      expect(find.text('Big countermarch'), findsOneWidget);
+      expect(find.text(countermarch.summary), findsOneWidget);
+      expect(find.text('Dobby'), findsOneWidget);
+      expect(find.text('Jack (floor loom)'), findsOneWidget, reason: 'a type can still be picked');
+      expect(tester.getTopLeft(find.text('Big countermarch')).dy,
+          lessThan(tester.getTopLeft(find.text('Jack (floor loom)')).dy));
+    });
+
+    testWidgets('a treadled loom gives the draft its type, shafts and treadles, and is planned',
+        (tester) async {
+      final editor = await pickLoom(tester, countermarch.id);
+      expect(editor.initialLoomType, LoomType.countermarch);
+      final doc = editor.initialDoc!;
+      expect(doc.shafts, 8);
+      expect(doc.treadles, 10);
+      expect(doc.shed, Shed.sinking, reason: 'a countermarch loom sinks its tied shafts');
+      expect((doc.drive as DraftTreadled).tieup, hasLength(10));
+      expect(doc.ends, 0, reason: 'still a blank cloth');
+      expect(editor.initialLoomPlan?.loomId, countermarch.id);
+      expect(editor.initialLoomPlan?.loomName, 'Big countermarch');
+      expect(editor.initialLoomPlan?.sett, isNull);
+    });
+
+    testWidgets('a dobby loom gives a liftplan with its shafts and no treadles', (tester) async {
+      final editor = await pickLoom(tester, dobby.id);
+      expect(editor.initialLoomType, LoomType.dobby);
+      final doc = editor.initialDoc!;
+      expect(doc.drive, isA<DraftLiftplan>());
+      expect(doc.shafts, 16);
+      expect(doc.treadles, 0);
+      expect(editor.initialLoomPlan?.loomId, dobby.id);
+    });
+
+    testWidgets('a loom with only its shafts recorded starts as a jack loom', (tester) async {
+      final editor = await pickLoom(tester, borrowedLoom.id);
+      expect(editor.initialLoomType, LoomType.jack);
+      expect(editor.initialDoc!.shafts, 8);
+      expect(editor.initialDoc!.treadles, 6, reason: 'the blank draft\'s treadles when none recorded');
+      expect(editor.initialLoomPlan?.loomId, borrowedLoom.id);
+    });
+
+    testWidgets('the editor seeds the loom plan, and an untouched new draft leaves freely',
+        (tester) async {
+      await pickLoom(tester, countermarch.id);
+      await pumpFrames(tester);
+      final container =
+          ProviderScope.containerOf(tester.element(find.byType(EditorScreen)), listen: false);
+      expect(container.read(draftLoomPlanProvider)?.loomId, countermarch.id);
+      // The chosen loom is where the draft started, not an unsaved change.
+      final scope = tester.widget<PopScope<bool>>(find.byType(PopScope<bool>));
+      expect(scope.canPop, isTrue);
+    });
+
+    testWidgets('a loom type leaves the draft planned for no loom', (tester) async {
+      await pumpLibrary(tester, FakeLibraryRepo([_entry('a')]),
+          looms: FakeLoomRepository(looms: const [countermarch]));
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New draft'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Table loom'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      final editor = tester.widget<EditorScreen>(find.byType(EditorScreen));
+      expect(editor.initialLoomType, LoomType.table);
+      expect(editor.initialLoomPlan, isNull);
+      expect(editor.initialDoc!.shafts, 4);
+    });
+
+    testWidgets('with no looms, the picker says where to add them', (tester) async {
+      await pumpLibrary(tester, FakeLibraryRepo([_entry('a')]));
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New draft'));
+      await tester.pumpAndSettle();
+      expect(find.text('My looms'), findsNothing);
+      expect(find.text('To start from your own loom, add it in Settings, under My looms.'),
+          findsOneWidget);
+    });
+
+    testWidgets('My looms from a newer Ply is not offered, and the picker says why',
+        (tester) async {
+      await pumpLibrary(tester, FakeLibraryRepo([_entry('a')]),
+          looms: FakeLoomRepository(status: LoomFileStatus.newer));
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New draft'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('saved by a newer version of Ply'), findsOneWidget);
+      expect(find.text('Jack (floor loom)'), findsOneWidget);
+    });
   });
 
   testWidgets('the empty-state New-draft button also pushes the editor', (tester) async {

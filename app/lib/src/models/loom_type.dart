@@ -86,9 +86,11 @@ LoomType loomTypeFromSerial(String? serialName) => switch (serialName) {
 
 /// A from-scratch blank draft set up for [loom]: its shed direction, and a liftplan drive (no tie-up,
 /// 0 treadles) for table/dobby vs the default tie-up + treadling for the floor looms. Still 0x0 — the
-/// editor grows it via the dimensions bar.
-DraftDoc blankDraftForLoom(LoomType loom) {
-  final base = DraftDoc.blank().copyWith(shed: loom.defaultShed);
+/// editor grows it via the dimensions bar. [shafts] and [treadles] (a loom from My looms) replace the
+/// blank draft's 4 shafts and 6 treadles; a liftplan loom has no treadles either way.
+DraftDoc blankDraftForLoom(LoomType loom, {int? shafts, int? treadles}) {
+  final base = DraftDoc.blank(shafts: shafts ?? 4, treadles: treadles ?? 6)
+      .copyWith(shed: loom.defaultShed);
   if (loom.prefersLiftplan) {
     return base.copyWith(drive: DraftLiftplan(liftplan: const <List<int>>[]), treadles: 0);
   }

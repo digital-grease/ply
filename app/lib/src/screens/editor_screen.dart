@@ -5,6 +5,7 @@ import '../data/library_backup.dart' show BackupCraft;
 import '../models/double_weave_layers.dart';
 import '../models/draft_doc.dart';
 import '../models/draft_meta.dart';
+import '../models/loom_check.dart' show LoomPlan;
 import '../models/loom_type.dart';
 import '../print/print_export.dart' show PdfExportText;
 import '../print/weave_print.dart';
@@ -67,6 +68,7 @@ class EditorScreen extends ConsumerStatefulWidget {
     this.id,
     this.meta,
     this.initialLoomType,
+    this.initialLoomPlan,
     this.openTracker = false,
     super.key,
   }) : assert((wifText == null) != (initialDoc == null),
@@ -94,6 +96,11 @@ class EditorScreen extends ConsumerStatefulWidget {
   /// The loom type chosen for a from-scratch draft (the new-draft flow). Ignored when editing a saved
   /// draft (its loom type comes from [meta]); defaults to [LoomType.jack] when null.
   final LoomType? initialLoomType;
+
+  /// The loom from My looms a from-scratch draft is planned for (the new-draft flow), checked against
+  /// from the start and saved with the draft. Ignored when editing a saved draft (its plan comes from
+  /// [meta]).
+  final LoomPlan? initialLoomPlan;
 
   /// Open Weave pick by pick as soon as the draft is on screen, as its menu entry does (a library
   /// tile's way to continue at the saved place, ADR 0023). Back from the tracker is this editor.
@@ -178,9 +185,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       // on save. It only pins a Book view button; the editor grid is one row per pick regardless.
       ref.read(overshotTreadlingProvider.notifier).state =
           widget.meta?.overshotTreadling ?? false;
-      // Seed the loom this draft is planned for (ADR 0014) from the sidecar; saved back on save. The
-      // loom group starts collapsed for each session.
-      ref.read(draftLoomPlanProvider.notifier).state = widget.meta?.loomPlan;
+      // Seed the loom this draft is planned for (ADR 0014) from the sidecar, or for a from-scratch
+      // draft from the new-draft choice; saved back on save. The loom group starts collapsed for each
+      // session.
+      ref.read(draftLoomPlanProvider.notifier).state = _startingLoomPlan;
       ref.read(loomCheckExpandedProvider.notifier).state = false;
       // Seed the warp and weft plan (ADR 0019) from the sidecar; saved back on save. A plan this build
       // cannot read stays in the sidecar as it is, and the worksheet does not offer to replace it.
@@ -201,6 +209,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       });
     }
   }
+
+  /// The loom plan this session started from: the saved draft's, or the new-draft choice. A new draft
+  /// planned for a loom is not unsaved work until something else changes.
+  LoomPlan? get _startingLoomPlan =>
+      widget.meta != null ? widget.meta!.loomPlan : widget.initialLoomPlan;
 
   Future<void> _save() async {
     // Re-entrancy guard: a fast double-tap of Save (the clean path has no modal dialog to
@@ -548,7 +561,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         draftEditorProvider.select((s) => s.dirtyStructural || s.strokeBase != null));
     // A changed loom choice is unsaved work too (it is saved with the draft). Only once loaded: the
     // plan provider still holds the previous session's value until _load seeds it.
-    final planChanged = ready && ref.watch(draftLoomPlanProvider) != widget.meta?.loomPlan;
+    final planChanged = ready && ref.watch(draftLoomPlanProvider) != _startingLoomPlan;
     // So is a changed warp and weft plan (ADR 0019), saved with the draft the same way.
     final weavePlanChanged = ready && ref.watch(draftWeavePlanProvider) != widget.meta?.weavePlan;
     // "Loom for this draft" is offered once the weaver has a loom, or when the draft names one; with
