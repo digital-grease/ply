@@ -5,7 +5,7 @@ end (weaving) to harden the shared shell before fanning out.**
 
 ## Current state (verified 2026-11-21)
 
-M0 to M6 have shipped. The latest release is v0.2.0 (signed Android APKs on the
+M0 to M6 have shipped. The latest release is v0.2.1 (signed Android APKs on the
 [Releases](https://github.com/digital-grease/ply/releases) page). Status words: **Verified**
 (works in the current checkout), **Partial** (exists, but important behavior is missing),
 **Not built**.
